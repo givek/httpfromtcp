@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 func main() {
@@ -16,6 +17,8 @@ func main() {
 
 	buf := make([]byte, 8)
 
+	line := ""
+
 	for {
 		n, err := f.Read(buf)
 		if err == io.EOF && n == 0 {
@@ -25,7 +28,25 @@ func main() {
 			panic(err)
 		}
 
-		fmt.Printf("read: %s\n", buf)
+		lines := strings.Split(string(buf[:n]), "\n")
+
+		if len(lines) == 1 {
+			line += lines[0]
+			continue
+		}
+
+		for _, v := range lines[:len(lines)-1] {
+
+			line += v
+
+			fmt.Printf("read: %s\n", line)
+
+			line = ""
+
+		}
+
+		line = lines[len(lines)-1]
+
 	}
 
 }
