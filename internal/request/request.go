@@ -101,8 +101,12 @@ func (r *Request) parse(data []byte) (int, error) {
 			return 0, err
 		}
 
-		if cl != len(data) {
-			return 0, fmt.Errorf("Lenght of body is not equal to the content-length header value")
+		if cl < len(data) {
+			return 0, fmt.Errorf("Lenght of body is more than the content-length header value")
+		}
+
+		if cl > len(data) {
+			return 0, nil
 		}
 
 		r.status = requestStateDone
@@ -135,27 +139,26 @@ func RequestFromReader(reader io.Reader) (*Request, error) {
 
 	r := Request{status: requestStateInitialized}
 	for {
-		n, err := reader.Read(b)
-		if err != nil {
-			return nil, err
-		}
-
-		sb += string(b[:n])
-
-		for strings.Contains(sb, "\r\n") || strings.Contains(sb, "\n") {
-
-			readBytes, err := r.parse([]byte(sb))
+		if !strings.Contains(sb, "\r\n") {
+			n, err := reader.Read(b)
 			if err != nil {
 				return nil, err
 			}
 
-			if r.status == requestStateDone {
-				return &r, nil
-			}
+			sb += string(b[:n])
+		}
 
-			if readBytes != 0 {
-				sb = sb[readBytes:]
-			}
+		readBytes, err := r.parse([]byte(sb))
+		if err != nil {
+			return nil, err
+		}
+
+		if r.status == requestStateDone {
+			return &r, nil
+		}
+
+		if readBytes != 0 {
+			sb = sb[readBytes:]
 		}
 
 	}

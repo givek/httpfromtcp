@@ -83,6 +83,9 @@ func main() {
 			fmt.Printf("- %v: %v\n", k, v)
 		}
 
+		fmt.Println("Body")
+		fmt.Println(string(req.Body))
+
 		fmt.Println("Connection closed.")
 	}
 
