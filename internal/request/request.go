@@ -3,7 +3,10 @@ package request
 import (
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
+
+	"github.com/givek/httpfromtcp/internal/headers"
 )
 
 type RequestLine struct {
@@ -40,21 +43,72 @@ func parseRequestLine(req []byte) (*RequestLine, int, error) {
 	return &rq, len(reqLine), nil
 }
 
+var (
+	requestStateInitialized    = 0
+	requestStateParsingHeaders = 2
+	requestStateParsingBody    = 3
+	requestStateDone           = 4
+)
+
 type Request struct {
 	RequestLine RequestLine
 	status      int
+	Headers     headers.Headers
+	Body        []byte
 }
 
 func (r *Request) parse(data []byte) (int, error) {
-	rq, consumedBytes, err := parseRequestLine(data)
-	if err != nil {
-		return 0, err
+	if r.status == requestStateInitialized {
+		rq, consumedBytes, err := parseRequestLine(data)
+		if err != nil {
+			return 0, err
+		}
+
+		if consumedBytes != 0 {
+			r.RequestLine = *rq
+			r.status = requestStateParsingHeaders
+			return consumedBytes + 2, nil
+		}
 	}
 
-	if consumedBytes != 0 {
-		r.RequestLine = *rq
-		r.status = 1
-		return consumedBytes, nil
+	if r.status == requestStateParsingHeaders {
+		n, done, err := r.Headers.Parse(data)
+		if err != nil {
+			return 0, err
+		}
+
+		if done {
+			r.status = requestStateParsingBody
+			_, exists := r.Headers.Get("Content-Length")
+			if !exists {
+				r.status = requestStateDone
+			}
+			return n, nil
+		}
+
+		return n, nil
+	}
+
+	if r.status == requestStateParsingBody {
+		clh, exists := r.Headers.Get("Content-Length")
+		if !exists {
+			r.status = requestStateDone
+			return 0, nil
+		}
+
+		cl, err := strconv.Atoi(clh)
+		if err != nil {
+			return 0, err
+		}
+
+		if cl != len(data) {
+			return 0, fmt.Errorf("Lenght of body is not equal to the content-length header value")
+		}
+
+		r.status = requestStateDone
+		r.Body = data
+
+		return len(data), nil
 	}
 
 	return 0, nil
@@ -79,29 +133,31 @@ func RequestFromReader(reader io.Reader) (*Request, error) {
 
 	sb := ""
 
+	r := Request{status: requestStateInitialized}
 	for {
 		n, err := reader.Read(b)
 		if err != nil {
 			return nil, err
 		}
 
-		// fmt.Println("Read N bytes: ", n)
-
 		sb += string(b[:n])
 
-		r := Request{}
-		readBytes, err := r.parse([]byte(sb))
-		if err != nil {
-			return nil, err
+		for strings.Contains(sb, "\r\n") || strings.Contains(sb, "\n") {
+
+			readBytes, err := r.parse([]byte(sb))
+			if err != nil {
+				return nil, err
+			}
+
+			if r.status == requestStateDone {
+				return &r, nil
+			}
+
+			if readBytes != 0 {
+				sb = sb[readBytes:]
+			}
 		}
 
-		if r.status == 1 {
-			return &r, nil
-		}
-
-		if readBytes != 0 {
-			sb = sb[readBytes:]
-		}
 	}
 
 }
