@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"github.com/givek/httpfromtcp/internal/response"
 	"net"
 	"strconv"
 	"sync/atomic"
@@ -25,14 +26,26 @@ func (s *Server) handle(conn net.Conn) error {
 		return err
 	}
 
-	// Content-Length 12 matches "Hello World!"
-	resStr := "HTTP/1.1 200 OK\r\n" +
-		"Content-Type: text/plain\r\n" +
-		"Content-Length: 13\r\n" +
-		"\r\n" +
-		"Hello World!\n"
+	err = response.WriteStatusLine(conn, 200)
+	if err != nil {
+		return err
+	}
 
-	_, err = conn.Write([]byte(resStr))
+	headers := response.GetDefaultHeaders(0)
+	err = response.WriteHeaders(conn, headers)
+	if err != nil {
+		return err
+	}
+
+	// // Content-Length 12 matches "Hello World!"
+	// resStr := "HTTP/1.1 200 OK\r\n" +
+	// 	"Content-Type: text/plain\r\n" +
+	// 	"Content-Length: 13\r\n" +
+	// 	"\r\n" +
+	// 	"Hello World!\n"
+
+	// _, err = conn.Write([]byte(resStr))
+
 	defer conn.Close()
 	return err
 }
