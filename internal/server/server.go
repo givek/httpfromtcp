@@ -1,12 +1,40 @@
 package server
 
 import (
+	"bytes"
 	"fmt"
-	"github.com/givek/httpfromtcp/internal/response"
+	"io"
 	"net"
 	"strconv"
 	"sync/atomic"
+
+	"github.com/givek/httpfromtcp/internal/request"
+	"github.com/givek/httpfromtcp/internal/response"
 )
+
+type HandlerError struct {
+	Status  response.StatusCode
+	Message string
+}
+
+func (h *HandlerError) Write(w io.Writer) error {
+	err := response.WriteStatusLine(w, h.Status)
+	if err != nil {
+		return err
+	}
+
+	headers := response.GetDefaultHeaders(len(h.Message))
+	err = response.WriteHeaders(w, headers)
+	if err != nil {
+		return err
+	}
+
+	w.Write([]byte(h.Message))
+
+	return nil
+}
+
+type Handler func(w io.Writer, req *request.Request) *HandlerError
 
 type Server struct {
 	Listner  net.Listener
@@ -18,12 +46,19 @@ func (s *Server) Close() error {
 	return s.Listner.Close()
 }
 
-func (s *Server) handle(conn net.Conn) error {
-
-	buf := make([]byte, 1024)
-	_, err := conn.Read(buf)
+func (s *Server) handle(conn net.Conn, handler Handler) error {
+	defer conn.Close()
+	req, err := request.RequestFromReader(conn)
 	if err != nil {
 		return err
+	}
+
+	buf := bytes.NewBuffer([]byte{})
+
+	handerErr := handler(buf, req)
+	if handerErr != nil {
+		handerErr.Write(conn)
+		return nil
 	}
 
 	err = response.WriteStatusLine(conn, 200)
@@ -31,8 +66,13 @@ func (s *Server) handle(conn net.Conn) error {
 		return err
 	}
 
-	headers := response.GetDefaultHeaders(0)
+	headers := response.GetDefaultHeaders(buf.Len())
 	err = response.WriteHeaders(conn, headers)
+	if err != nil {
+		return err
+	}
+
+	_, err = buf.WriteTo(conn)
 	if err != nil {
 		return err
 	}
@@ -46,11 +86,10 @@ func (s *Server) handle(conn net.Conn) error {
 
 	// _, err = conn.Write([]byte(resStr))
 
-	defer conn.Close()
 	return err
 }
 
-func (s *Server) listen() error {
+func (s *Server) listen(h Handler) error {
 	if s.isClosed.Load() {
 		fmt.Println("Cannot listen on closed server")
 		return nil
@@ -64,13 +103,13 @@ func (s *Server) listen() error {
 			return err
 		}
 		go func() {
-			s.handle(conn)
+			s.handle(conn, h)
 		}()
 	}
 
 }
 
-func Serve(port int) (*Server, error) {
+func Serve(port int, handler Handler) (*Server, error) {
 	listner, err := net.Listen("tcp", ":"+strconv.Itoa(port))
 	if err != nil {
 		return nil, err
@@ -83,7 +122,7 @@ func Serve(port int) (*Server, error) {
 		isClosed: &b,
 	}
 
-	s.listen()
+	s.listen(handler)
 
 	return &s, nil
 }

@@ -35,7 +35,10 @@ func WriteHeaders(w io.Writer, headers headers.Headers) error {
 		}
 	}
 
-	return nil
+	end := "\r\n"
+	_, err := w.Write([]byte(end))
+
+	return err
 }
 
 func WriteStatusLine(w io.Writer, statusCode StatusCode) error {
@@ -45,13 +48,10 @@ func WriteStatusLine(w io.Writer, statusCode StatusCode) error {
 	switch statusCode {
 	case Ok:
 		sl += "200 OK"
-		break
 	case BadRequest:
 		sl += "400 Bad Request"
-		break
 	case ServerError:
 		sl += "500 Internal Server Error"
-		break
 	default:
 		return fmt.Errorf("Unsupported HTTP status code.")
 	}
