@@ -8,6 +8,72 @@ import (
 	"github.com/givek/httpfromtcp/internal/headers"
 )
 
+type WriteState int
+
+const (
+	StateInitial WriteState = iota
+	StateStatusLine
+	StateHeaders
+	StateBody
+)
+
+type Writer struct {
+	w     io.Writer
+	state WriteState
+}
+
+func NewWriter(w io.Writer) *Writer {
+	return &Writer{state: StateInitial, w: w}
+}
+
+func (w *Writer) WriteStatusLine(statusCode StatusCode) error {
+	if w == nil {
+		return fmt.Errorf("Cannot write to nil writer")
+	}
+	if w.state != StateInitial {
+		return fmt.Errorf("invalid state: expected StateInitial, got %d", w.state)
+	}
+
+	WriteStatusLine(w.w, statusCode)
+
+	w.state = StateStatusLine
+
+	return nil
+}
+
+func (w *Writer) WriteHeaders(headers headers.Headers) error {
+	if w == nil {
+		return fmt.Errorf("Cannot write to nil writer")
+	}
+	if w.state != StateStatusLine {
+		return fmt.Errorf("invalid state: expected StateStatusLine, got %d", w.state)
+	}
+
+	WriteHeaders(w.w, headers)
+
+	w.state = StateHeaders
+
+	return nil
+}
+
+func (w *Writer) WriteBody(p []byte) (int, error) {
+	if w == nil {
+		return 0, fmt.Errorf("Cannot write to nil writer")
+	}
+	if w.state != StateHeaders {
+		return 0, fmt.Errorf("invalid state: expected StateStatusLine, got %d", w.state)
+	}
+
+	n, err := w.w.Write(p)
+	if err != nil {
+		return 0, err
+	}
+
+	w.state = StateBody
+
+	return n, nil
+}
+
 type StatusCode int
 
 var (

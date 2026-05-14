@@ -34,7 +34,7 @@ func (h *HandlerError) Write(w io.Writer) error {
 	return nil
 }
 
-type Handler func(w io.Writer, req *request.Request) *HandlerError
+type Handler func(w response.Writer, req *request.Request) *HandlerError
 
 type Server struct {
 	Listner  net.Listener
@@ -54,8 +54,9 @@ func (s *Server) handle(conn net.Conn, handler Handler) error {
 	}
 
 	buf := bytes.NewBuffer([]byte{})
+	w := response.NewWriter(buf)
 
-	handerErr := handler(buf, req)
+	handerErr := handler(*w, req)
 	if handerErr != nil {
 		handerErr.Write(conn)
 		return nil
@@ -90,14 +91,15 @@ func (s *Server) handle(conn net.Conn, handler Handler) error {
 }
 
 func (s *Server) listen(h Handler) error {
-	if s.isClosed.Load() {
-		fmt.Println("Cannot listen on closed server")
-		return nil
-	}
 
 	fmt.Println("[0] listen start")
 
 	for {
+		if s.isClosed.Load() {
+			fmt.Println("Cannot listen on closed server")
+			return nil
+		}
+
 		conn, err := s.Listner.Accept()
 		if err != nil {
 			return err
@@ -122,7 +124,7 @@ func Serve(port int, handler Handler) (*Server, error) {
 		isClosed: &b,
 	}
 
-	s.listen(handler)
+	go s.listen(handler)
 
 	return &s, nil
 }

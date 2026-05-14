@@ -1,7 +1,6 @@
 package main
 
 import (
-	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -14,25 +13,148 @@ import (
 
 const port = 42069
 
-func h(w io.Writer, r *request.Request) *server.HandlerError {
+func h(w response.Writer, r *request.Request) *server.HandlerError {
 	if r.RequestLine.RequestTarget == "/yourproblem" {
-		return &server.HandlerError{
-			Status:  response.BadRequest,
-			Message: "Your problem is not my problem\n",
+		err := w.WriteStatusLine(response.BadRequest)
+		if err != nil {
+			return &server.HandlerError{
+				Status:  response.ServerError,
+				Message: "Failed to write Status line\n",
+			}
 		}
+
+		rh := `<html>
+  <head>
+    <title>400 Bad Request</title>
+  </head>
+  <body>
+    <h1>Bad Request</h1>
+    <p>Your request honestly kinda sucked.</p>
+  </body>
+</html>`
+
+		h := response.GetDefaultHeaders(len(rh))
+		h["Content-Type"] = "text/html"
+
+		err = w.WriteHeaders(h)
+		if err != nil {
+			return &server.HandlerError{
+				Status:  response.ServerError,
+				Message: "Failed to write headers\n",
+			}
+		}
+
+		_, err = w.WriteBody([]byte(rh))
+		if err != nil {
+			return &server.HandlerError{
+				Status:  response.ServerError,
+				Message: "Failed to write body\n",
+			}
+		}
+
+		// return &server.HandlerError{
+		// 	Status:  response.BadRequest,
+		// 	Message: "Your problem is not my problem\n",
+		// }
+
+		return nil
 	}
 
 	if r.RequestLine.RequestTarget == "/myproblem" {
+		err := w.WriteStatusLine(response.BadRequest)
+		if err != nil {
+			return &server.HandlerError{
+				Status:  response.ServerError,
+				Message: "Failed to write Status line\n",
+			}
+		}
+
+		rh := `<html>
+  <head>
+    <title>500 Internal Server Error</title>
+  </head>
+  <body>
+    <h1>Internal Server Error</h1>
+    <p>Okay, you know what? This one is on me.</p>
+  </body>
+</html>`
+
+		h := response.GetDefaultHeaders(len(rh))
+		h["Content-Type"] = "text/html"
+
+		err = w.WriteHeaders(h)
+		if err != nil {
+			return &server.HandlerError{
+				Status:  response.ServerError,
+				Message: "Failed to write headers\n",
+			}
+		}
+
+		_, err = w.WriteBody([]byte(rh))
+		if err != nil {
+			return &server.HandlerError{
+				Status:  response.ServerError,
+				Message: "Failed to write body\n",
+			}
+		}
+
+		// return &server.HandlerError{
+		// 	Status:  response.BadRequest,
+		// 	Message: "Your problem is not my problem\n",
+		// }
+
+		return nil
+	}
+
+	err := w.WriteStatusLine(response.Ok)
+	if err != nil {
 		return &server.HandlerError{
 			Status:  response.ServerError,
-			Message: "Woopsie, my bad\n",
+			Message: "Failed to write Status line\n",
 		}
 	}
 
-	return &server.HandlerError{
-		Status:  response.Ok,
-		Message: "All good, frfr\n",
+	rh := `<html>
+  <head>
+    <title>200 OK</title>
+  </head>
+  <body>
+    <h1>Success!</h1>
+    <p>Your request was an absolute banger.</p>
+  </body>
+</html>
+`
+
+	h := response.GetDefaultHeaders(len(rh))
+	h["Content-Type"] = "text/html"
+
+	err = w.WriteHeaders(h)
+	if err != nil {
+		return &server.HandlerError{
+			Status:  response.ServerError,
+			Message: "Failed to write headers\n",
+		}
 	}
+
+	_, err = w.WriteBody([]byte(rh))
+	if err != nil {
+		return &server.HandlerError{
+			Status:  response.ServerError,
+			Message: "Failed to write body\n",
+		}
+	}
+
+	// return &server.HandlerError{
+	// 	Status:  response.BadRequest,
+	// 	Message: "Your problem is not my problem\n",
+	// }
+
+	return nil
+
+	// return &server.HandlerError{
+	// 	Status:  response.Ok,
+	// 	Message: "All good, frfr\n",
+	// }
 }
 
 func main() {
