@@ -1,15 +1,18 @@
 package main
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 
+	"github.com/givek/httpfromtcp/internal/headers"
 	"github.com/givek/httpfromtcp/internal/request"
 	"github.com/givek/httpfromtcp/internal/response"
 	"github.com/givek/httpfromtcp/internal/server"
@@ -110,8 +113,8 @@ func h(w response.Writer, r *request.Request) *server.HandlerError {
 		return nil
 	}
 
-	if strings.HasPrefix(r.RequestLine.RequestTarget, "/httpbin/stream") {
-		err := w.WriteStatusLine(response.BadRequest)
+	if strings.HasPrefix(r.RequestLine.RequestTarget, "/httpbin/") {
+		err := w.WriteStatusLine(response.Ok)
 		if err != nil {
 			return &server.HandlerError{
 				Status:  response.ServerError,
@@ -122,6 +125,7 @@ func h(w response.Writer, r *request.Request) *server.HandlerError {
 		h := response.GetDefaultHeaders(0)
 		h["Content-Type"] = "text/html"
 		h["Transfer-Encoding"] = "chunked"
+		h["Trailer"] = "X-Content-SHA256, X-Content-Length"
 		delete(h, "Content-Length")
 
 		err = w.WriteHeaders(h)
@@ -132,9 +136,9 @@ func h(w response.Writer, r *request.Request) *server.HandlerError {
 			}
 		}
 
-		l := strings.TrimPrefix(r.RequestLine.RequestTarget, "/httpbin/stream/")
+		l := strings.TrimPrefix(r.RequestLine.RequestTarget, "/httpbin/")
 
-		u := "https://httpbin.org/stream/" + l
+		u := "https://httpbin.org/" + l
 
 		fmt.Println("URL: ", u)
 
@@ -146,10 +150,25 @@ func h(w response.Writer, r *request.Request) *server.HandlerError {
 			}
 		}
 
+		var fullBody []byte
 		buff := make([]byte, 1024)
-
 		for {
 			n, err := resp.Body.Read(buff)
+
+			// 1. Process any data returned, even if an error (like EOF) accompanied it
+			if n > 0 {
+				fmt.Printf("DEBUG: Sliced length passing to chunker: %d (Hex: %X)\n", len(buff[:n]), len(buff[:n]))
+				_, writeErr := w.WriteChunkedBody(buff[:n])
+				fullBody = append(fullBody, buff[:n]...)
+				if writeErr != nil {
+					return &server.HandlerError{
+						Status:  response.ServerError,
+						Message: "Failed to write response body\n",
+					}
+				}
+			}
+
+			// 2. Now check if we are finished
 			if err == io.EOF {
 				_, err = w.WriteChunkedBodyDone()
 				if err != nil {
@@ -158,25 +177,73 @@ func h(w response.Writer, r *request.Request) *server.HandlerError {
 						Message: "Failed to write done body\n",
 					}
 				}
-				return nil
+
+				t := headers.NewHeaders()
+				t["X-Content-SHA256"] = fmt.Sprintf("%x", sha256.Sum256(fullBody))
+				t["X-Content-Length"] = strconv.Itoa(len(fullBody))
+
+				err = w.WriteTrailers(t)
+				if err != nil {
+					return &server.HandlerError{
+						Status:  response.ServerError,
+						Message: "Failed to write trailers\n",
+					}
+				}
+
+				return nil // Safe exit
 			}
+
 			if err != nil {
 				return &server.HandlerError{
 					Status:  response.ServerError,
 					Message: "Failed to read response body\n",
 				}
 			}
-
-			fmt.Printf("%v - %v", n, string(buff[:n]))
-
-			_, err = w.WriteChunkedBody(buff[:n])
-			if err != nil {
-				return &server.HandlerError{
-					Status:  response.ServerError,
-					Message: "Failed to write response body\n",
-				}
-			}
 		}
+
+		// for {
+		// 	n, err := resp.Body.Read(buff)
+		// 	if err == io.EOF {
+		// 		_, err = w.WriteChunkedBodyDone()
+		// 		if err != nil {
+		// 			return &server.HandlerError{
+		// 				Status:  response.ServerError,
+		// 				Message: "Failed to write done body\n",
+		// 			}
+		// 		}
+		//
+		// 		t := headers.NewHeaders()
+		// 		t["X-Content-SHA256"] = fmt.Sprintf("%x", sha256.Sum256(fullBody))
+		// 		t["X-Content-Length"] = strconv.Itoa(len(fullBody))
+		//
+		// 		err = w.WriteTrailers(t)
+		// 		if err != nil {
+		// 			return &server.HandlerError{
+		// 				Status:  response.ServerError,
+		// 				Message: "Failed to write trailers\n",
+		// 			}
+		// 		}
+		//
+		// 		return nil
+		// 	}
+		// 	if err != nil {
+		// 		return &server.HandlerError{
+		// 			Status:  response.ServerError,
+		// 			Message: "Failed to read response body\n",
+		// 		}
+		// 	}
+		//
+		// 	fmt.Printf("%v - %v", n, string(buff[:n]))
+		//
+		// 	_, err = w.WriteChunkedBody(buff[:n])
+		// 	fullBody = append(fullBody, buff[:n]...)
+		// 	if err != nil {
+		// 		return &server.HandlerError{
+		// 			Status:  response.ServerError,
+		// 			Message: "Failed to write response body\n",
+		// 		}
+		// 	}
+		// }
 
 		// _, err = w.WriteBody([]byte(rh))
 		// if err != nil {

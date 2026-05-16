@@ -87,11 +87,13 @@ func (w *Writer) WriteChunkedBody(p []byte) (int, error) {
 		return 0, err
 	}
 
+	fmt.Printf("QQ: %q - %q \n", string(p), "\n")
+
 	n2, err := w.w.Write(p)
 	if err != nil {
 		return 0, err
 	}
-	n3, err := w.w.Write([]byte(fmt.Sprintf("\r\n")))
+	n3, err := w.w.Write([]byte("\r\n"))
 	if err != nil {
 		return 0, err
 	}
@@ -100,7 +102,7 @@ func (w *Writer) WriteChunkedBody(p []byte) (int, error) {
 }
 
 func (w *Writer) WriteChunkedBodyDone() (int, error) {
-	n1, err := w.w.Write([]byte(fmt.Sprintf("0\r\n")))
+	n1, err := w.w.Write([]byte(fmt.Sprintf("0\r\n\r\n")))
 	if err != nil {
 		return 0, err
 	}
@@ -108,6 +110,22 @@ func (w *Writer) WriteChunkedBodyDone() (int, error) {
 	w.state = StateBody
 
 	return n1, nil
+}
+
+func (w *Writer) WriteTrailers(h headers.Headers) error {
+	if w == nil {
+		return fmt.Errorf("Cannot write to nil writer")
+	}
+	if w.state != StateBody {
+		return fmt.Errorf("invalid state: expected StateBody, got %d", w.state)
+	}
+
+	err := WriteHeaders(w.w, h)
+	if err != nil {
+		return err
+	}
+
+	return nil
 }
 
 type StatusCode int
