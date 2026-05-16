@@ -1,9 +1,13 @@
 package main
 
 import (
+	"fmt"
+	"io"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/givek/httpfromtcp/internal/request"
@@ -104,6 +108,88 @@ func h(w response.Writer, r *request.Request) *server.HandlerError {
 		// }
 
 		return nil
+	}
+
+	if strings.HasPrefix(r.RequestLine.RequestTarget, "/httpbin/stream") {
+		err := w.WriteStatusLine(response.BadRequest)
+		if err != nil {
+			return &server.HandlerError{
+				Status:  response.ServerError,
+				Message: "Failed to write Status line\n",
+			}
+		}
+
+		h := response.GetDefaultHeaders(0)
+		h["Content-Type"] = "text/html"
+		h["Transfer-Encoding"] = "chunked"
+		delete(h, "Content-Length")
+
+		err = w.WriteHeaders(h)
+		if err != nil {
+			return &server.HandlerError{
+				Status:  response.ServerError,
+				Message: "Failed to write headers\n",
+			}
+		}
+
+		l := strings.TrimPrefix(r.RequestLine.RequestTarget, "/httpbin/stream/")
+
+		u := "https://httpbin.org/stream/" + l
+
+		fmt.Println("URL: ", u)
+
+		resp, err := http.Get(u)
+		if err != nil {
+			return &server.HandlerError{
+				Status:  response.ServerError,
+				Message: "Failed to get from httpbin\n",
+			}
+		}
+
+		buff := make([]byte, 1024)
+
+		for {
+			n, err := resp.Body.Read(buff)
+			if err == io.EOF {
+				_, err = w.WriteChunkedBodyDone()
+				if err != nil {
+					return &server.HandlerError{
+						Status:  response.ServerError,
+						Message: "Failed to write done body\n",
+					}
+				}
+				return nil
+			}
+			if err != nil {
+				return &server.HandlerError{
+					Status:  response.ServerError,
+					Message: "Failed to read response body\n",
+				}
+			}
+
+			fmt.Printf("%v - %v", n, string(buff[:n]))
+
+			_, err = w.WriteChunkedBody(buff[:n])
+			if err != nil {
+				return &server.HandlerError{
+					Status:  response.ServerError,
+					Message: "Failed to write response body\n",
+				}
+			}
+		}
+
+		// _, err = w.WriteBody([]byte(rh))
+		// if err != nil {
+		// 	return &server.HandlerError{
+		// 		Status:  response.ServerError,
+		// 		Message: "Failed to write body\n",
+		// 	}
+		// }
+
+		// return &server.HandlerError{
+		// 	Status:  response.BadRequest,
+		// 	Message: "Your problem is not my problem\n",
+		// }
 	}
 
 	err := w.WriteStatusLine(response.Ok)
