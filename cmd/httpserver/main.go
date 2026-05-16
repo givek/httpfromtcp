@@ -67,6 +67,51 @@ func h(w response.Writer, r *request.Request) *server.HandlerError {
 		return nil
 	}
 
+	if r.RequestLine.RequestTarget == "/video" {
+		err := w.WriteStatusLine(response.BadRequest)
+		if err != nil {
+			return &server.HandlerError{
+				Status:  response.ServerError,
+				Message: "Failed to write Status line\n",
+			}
+		}
+
+		rh, err := os.ReadFile("/home/givek/Dev/httpfromtcp/assets/vim.mp4")
+		if err != nil {
+			fmt.Println("Failed to load video: ", err)
+			return &server.HandlerError{
+				Status:  response.ServerError,
+				Message: "Failed to read video\n",
+			}
+		}
+
+		h := response.GetDefaultHeaders(len(rh))
+		h["Content-Type"] = "video/mp4"
+
+		err = w.WriteHeaders(h)
+		if err != nil {
+			return &server.HandlerError{
+				Status:  response.ServerError,
+				Message: "Failed to write headers\n",
+			}
+		}
+
+		_, err = w.WriteBody(rh)
+		if err != nil {
+			return &server.HandlerError{
+				Status:  response.ServerError,
+				Message: "Failed to write body\n",
+			}
+		}
+
+		// return &server.HandlerError{
+		// 	Status:  response.BadRequest,
+		// 	Message: "Your problem is not my problem\n",
+		// }
+
+		return nil
+	}
+
 	if r.RequestLine.RequestTarget == "/myproblem" {
 		err := w.WriteStatusLine(response.BadRequest)
 		if err != nil {
